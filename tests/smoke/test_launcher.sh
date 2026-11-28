@@ -131,7 +131,9 @@ check_arg() {
 
 COMMAND_ROOT="$TMP/command-root"
 mkdir -p "$COMMAND_ROOT/bin" "$COMMAND_ROOT/scripts"
+mkdir -p "$COMMAND_ROOT/docs"
 cp "$LAUNCHER" "$COMMAND_ROOT/bin/microboss"
+cp "$REPO_ROOT/docs/keymap.md" "$COMMAND_ROOT/docs/keymap.md"
 printf 'test-version\n' > "$COMMAND_ROOT/VERSION"
 cat > "$COMMAND_ROOT/scripts/install.sh" <<'INSTALL'
 #!/bin/sh
@@ -155,6 +157,20 @@ run_launcher "$COMMAND_ROOT/bin/microboss" version
 check_eq "version exits 0" "$STATUS" "0"
 check_eq "version prints VERSION" "$(cat "$OUT")" "test-version"
 check_eq "version does not start Micro" "$(log_value argc)" ""
+
+run_launcher "$COMMAND_ROOT/bin/microboss" keys
+check_eq "keys exits 0 when documentation is installed" "$STATUS" "0"
+check_eq "keys prints installed keymap documentation" "$(cat "$OUT")" \
+    "$(cat "$COMMAND_ROOT/docs/keymap.md")"
+check_eq "keys does not start Micro" "$(log_value argc)" ""
+
+rm "$COMMAND_ROOT/docs/keymap.md"
+run_launcher "$COMMAND_ROOT/bin/microboss" keys
+check_true "keys fails when documentation is unavailable" '[ "$STATUS" -ne 0 ]'
+check_true "keys error identifies unavailable documentation" \
+    'grep -qi "keymap documentation is unavailable" "$ERR"'
+check_eq "missing keymap does not start Micro" "$(log_value argc)" ""
+STATUS=0
 
 # --- Syntax and executable bit ------------------------------------------------
 

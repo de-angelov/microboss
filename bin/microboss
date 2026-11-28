@@ -51,6 +51,14 @@ case ${1-} in
         cat "$MICROBOSS_ROOT/VERSION"
         exit $?
         ;;
+    keys)
+        KEYMAP=$MICROBOSS_ROOT/docs/keymap.md
+        if [ ! -r "$KEYMAP" ]; then
+            die "keymap documentation is unavailable: $KEYMAP"
+        fi
+        cat "$KEYMAP"
+        exit $?
+        ;;
 esac
 
 if [ -z "${HOME:-}" ]; then
