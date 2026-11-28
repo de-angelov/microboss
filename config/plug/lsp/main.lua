@@ -72,10 +72,28 @@ function parseOptions(inputstr)
 	return t
 end
 
+-- Angular only owns an external template when its adjacent component source
+-- explicitly names that HTML file in templateUrl. Naming conventions alone
+-- are not enough to route ordinary HTML through ngserver.
+local function isAngularComponentTemplate(bufferPath, angularRoot)
+	if filepath.Ext(bufferPath) ~= ".html" then return false end
+	local dir = filepath.Dir(bufferPath)
+	local base = filepath.Base(bufferPath):gsub("%.html$", "")
+	local sourcePath = filepath.Join(dir, base .. ".ts")
+	local source = io.open(sourcePath, "r")
+	if source == nil then return false end
+	local contents = source:read("*a") or ""
+	source:close()
+	local template = filepath.Base(bufferPath)
+	local escaped = template:gsub("([^%w])", "%%%1")
+	return contents:match("templateUrl%s*:%s*['\"]%./" .. escaped .. "['\"]") ~= nil
+end
+
 function startServer(buf, filetype, callback)
 	local root = projectRoot.find(buf.AbsPath)
-	local angular = filetype == "typescript" and projectRoot.classify(buf.AbsPath) or nil
-	local useAngular = angular ~= nil and angular.kind == "angular"
+	local angular = (filetype == "typescript" or filetype == "html") and projectRoot.classify(buf.AbsPath) or nil
+	local useAngular = angular ~= nil and angular.kind == "angular" and
+		(filetype == "typescript" or isAngularComponentTemplate(buf.AbsPath, angular.angularRoot))
 	if useAngular then root = angular.angularRoot end
 	local bufferRootUri = getUriFromBuf({AbsPath = root})
 	rootUri = bufferRootUri
@@ -101,7 +119,7 @@ function startServer(buf, filetype, callback)
 		local initOptions = part[3] or '{}'
 		local runCmd = table.remove(run, 1)
 		local args = run
-		if filetype == part[1] and not (useAngular and filetype == "typescript") then
+		if filetype == part[1] and not useAngular then
 			local instanceKey = filetype .. "\0" .. tostring(runCmd) .. " " .. table.concat(args, " ") .. "\0" .. bufferRootUri
 			if not serverInstances[instanceKey] then
 				serverInstances[instanceKey] = true

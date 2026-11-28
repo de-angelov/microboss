@@ -45,7 +45,10 @@ this copy and explain their purpose and upstream status in this file.
 - Change: route TypeScript buffers in confidently classified Angular workspaces
   to the pinned `ngserver`, initializing at `angular.json`'s workspace root
   and passing the installed TypeScript and Angular language-service probe
-  locations. Nested standalone TypeScript roots keep the TypeScript server.
+  locations. External HTML templates route there only when the adjacent
+  component TypeScript file explicitly names that template in `templateUrl`;
+  ordinary or ambiguous HTML stays on its configured web server. Nested
+  standalone TypeScript roots keep the TypeScript server.
 - Purpose: avoid duplicate TypeScript diagnostics while enabling Angular-aware
   diagnostics and completion.
 - Upstream status: intentionally local; no upstream report or merge is asserted.
