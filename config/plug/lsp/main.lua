@@ -16,6 +16,8 @@ local id = {}
 local version = {}
 local currentAction = {}
 local capabilities = {}
+local serverInstances = {}
+local startedRoots = {}
 local filetype = ''
 local rootUri = ''
 local message = ''
@@ -72,7 +74,10 @@ end
 
 function startServer(buf, filetype, callback)
 	local root = projectRoot.find(buf.AbsPath)
-	rootUri = getUriFromBuf({AbsPath = root})
+	local bufferRootUri = getUriFromBuf({AbsPath = root})
+	rootUri = bufferRootUri
+	startedRoots[filetype] = startedRoots[filetype] or {}
+	startedRoots[filetype][bufferRootUri] = true
 	local envSettings, _ = go_os.Getenv("MICRO_LSP")
 	local settings = config.GetGlobalOption("lsp.server")
 	local fallback = "python=pylsp,go=gopls,typescript=deno lsp,javascript=deno lsp,markdown=deno lsp,json=deno lsp,jsonc=deno lsp,rust=rls,lua=lua-lsp,c++=clangd"
@@ -86,27 +91,33 @@ function startServer(buf, filetype, callback)
 	end
 	local server = parseOptions(settings)
 	micro.Log("Server Options", server)
-	for i in pairs(server) do
+	local started = false
+	for i in ipairs(server) do
 		local part = mysplit(server[i], "=")
 		local run = mysplit(part[2], "%s")
 		local initOptions = part[3] or '{}'
 		local runCmd = table.remove(run, 1)
 		local args = run
 		if filetype == part[1] then
-		local send = withSend(part[1])
-		if cmd[part[1]] ~= nil then return; end
-			id[part[1]] = 0
-			micro.Log("Starting server", part[1])
-			cmd[part[1]] = shell.JobSpawn(runCmd, args, onStdout(part[1]), onStderr, onExit(part[1]), {})
-			currentAction[part[1]] = { method = "initialize", response = function (bp, data)
-			    send("initialized", "{}", true)
-				capabilities[filetype] = data.result and data.result.capabilities or {}
-			    callback(bp.Buf, filetype)
-			end }
-			send(currentAction[part[1]].method, fmt.Sprintf('{"processId": %.0f, "rootUri": "%s", "workspaceFolders": [{"name": "root", "uri": "%s"}], "initializationOptions": %s, "capabilities": {"textDocument": {"hover": {"contentFormat": ["plaintext", "markdown"]}, "publishDiagnostics": {"relatedInformation": false, "versionSupport": false, "codeDescriptionSupport": true, "dataSupport": true}, "signatureHelp": {"signatureInformation": {"documentationFormat": ["plaintext", "markdown"]}}}}}', go_os.Getpid(), rootUri, rootUri, initOptions))
-			return
+			local instanceKey = filetype .. "\0" .. tostring(runCmd) .. " " .. table.concat(args, " ") .. "\0" .. bufferRootUri
+			if not serverInstances[instanceKey] then
+				serverInstances[instanceKey] = true
+				id[instanceKey] = 0
+				micro.Log("Starting server", part[1], runCmd, bufferRootUri)
+				cmd[instanceKey] = shell.JobSpawn(runCmd, args, onStdout(instanceKey), onStderr, onExit(instanceKey), {})
+				local send = withSend(instanceKey)
+				currentAction[instanceKey] = { method = "initialize", response = function (bp, data)
+					send("initialized", "{}", true)
+					capabilities[filetype] = data.result and data.result.capabilities or {}
+					if cmd[filetype] == nil then cmd[filetype] = cmd[instanceKey] end
+					callback(bp.Buf, filetype)
+				end }
+				send(currentAction[instanceKey].method, fmt.Sprintf('{"processId": %.0f, "rootUri": "%s", "workspaceFolders": [{"name": "root", "uri": "%s"}], "initializationOptions": %s, "capabilities": {"textDocument": {"hover": {"contentFormat": ["plaintext", "markdown"]}, "publishDiagnostics": {"relatedInformation": false, "versionSupport": false, "codeDescriptionSupport": true, "dataSupport": true}, "signatureHelp": {"signatureInformation": {"documentationFormat": ["plaintext", "markdown"]}}}}}', go_os.Getpid(), bufferRootUri, bufferRootUri, initOptions))
+			end
+			started = true
 		end
 	end
+	if started then return end
 end
 
 function init()
@@ -255,7 +266,8 @@ function onBufferOpen(buf)
 	local filetype = buf:FileType()
 	if filetype == "unknown" and filepath.Ext(buf.Path) == ".jsx" then filetype = "javascript" end
 	micro.Log("ONBUFFEROPEN", filetype)
-	if filetype ~= "unknown" and rootUri == "" and not cmd[filetype] then return startServer(buf, filetype, handleInitialized); end
+	local bufferRoot = getUriFromBuf({AbsPath = projectRoot.find(buf.AbsPath)})
+	if filetype ~= "unknown" and not (startedRoots[filetype] and startedRoots[filetype][bufferRoot]) then startServer(buf, filetype, handleInitialized); end
 	if cmd[filetype] then
 	    handleInitialized(buf, filetype)
 	end

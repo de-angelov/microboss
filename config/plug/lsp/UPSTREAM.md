@@ -30,6 +30,15 @@ this copy and explain their purpose and upstream status in this file.
   server selection based on Micro filetypes.
 - Upstream status: intentionally local; no upstream report or merge is asserted.
 
+### Multiple configured servers per filetype
+
+- Applies to: v0.6.2
+- Change: start every configured server matching a filetype and cache each
+  process by its command and project root.
+- Purpose: allow multiple language servers to initialize for the same filetype
+  while reusing a server instance for buffers in the same project root.
+- Upstream status: intentionally local; no upstream report or merge is asserted.
+
 ### Hover response display (`a288ef3`)
 
 - Applies to: v0.6.2
