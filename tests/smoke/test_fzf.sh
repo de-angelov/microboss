@@ -92,8 +92,8 @@ check_true "bindings.json is valid JSON" \
 check_eq "CtrlP runs command:fzf" \
     "$(jq -r '.CtrlP' "$BINDINGS" 2>/dev/null)" "command:fzf"
 
-check_true "config does not reference ~/.config/micro" \
-    '! grep -Rq --include="*.json" --include="*.lua" --include="*.md" "\.config/micro" "$CONFIG"'
+check_true "executable config does not reference ~/.config/micro" \
+    '! grep -Rq --include="*.json" --include="*.lua" "\.config/micro" "$CONFIG"'
 
 # --- Launcher FZF_DEFAULT_COMMAND --------------------------------------------
 
