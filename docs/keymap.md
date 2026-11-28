@@ -12,6 +12,7 @@ shortcut does and why some VS Code shortcuts cannot be reproduced.
 | Action | VS Code | microboss | Notes |
 | --- | --- | --- | --- |
 | Save | `Ctrl+S` | `Ctrl+S` | Micro default. |
+| Insert newline / open explorer item | `Enter` | `Enter` | In an editor buffer, inserts a newline. In the file explorer, opens the item under the cursor. |
 | Save as | `Ctrl+Shift+S` | `Alt+S` | `Ctrl+Shift` is not distinguishable from `Ctrl` in most terminals. |
 | Command palette | `Ctrl+Shift+P` | `Ctrl+E` | Opens Micro's command mode. |
 | Quick open | `Ctrl+P` | `Ctrl+P` | Runs the vendored fzf plugin. Overrides Micro's `FindPrevious`. Project files respect `.gitignore` and exclude `.git`, `node_modules`, `dist`, and `coverage`. |
