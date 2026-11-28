@@ -442,8 +442,36 @@ function onStdout(filetype)
 	end
 end
 
+local LSP_LOG_LIMIT = 1024 * 1024
+
+local function writeStartupError(text)
+	local dataDir = go_os.Getenv("MICROBOSS_DATA")
+	if dataDir == nil or dataDir == "" then return end
+	local logDir = filepath.Join(dataDir, "logs")
+	if go_os.MkdirAll(logDir, go_os.ModePerm) ~= nil then return end
+	local logPath = filepath.Join(logDir, "lsp.log")
+	local current = io.open(logPath, "r")
+	if current ~= nil then
+		current:seek("end")
+		local size = current:seek()
+		current:close()
+		if size ~= nil and size >= LSP_LOG_LIMIT then
+			local previous = io.open(logPath .. ".1", "w")
+			if previous ~= nil then previous:close() end
+			if go_os.Rename(logPath, logPath .. ".1") ~= nil then return end
+		end
+	end
+	local log = io.open(logPath, "a")
+	if log ~= nil then
+		log:write(text)
+		if not text:match("\n$") then log:write("\n") end
+		log:close()
+	end
+end
+
 function onStderr(text)
 	micro.Log("ONSTDERR", text)
+	writeStartupError(text)
 	--micro.InfoBar():Message(text)
 end
 

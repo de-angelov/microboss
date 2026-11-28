@@ -72,3 +72,12 @@ this copy and explain their purpose and upstream status in this file.
 - Purpose: keep hover documentation readable when it is longer than an info-bar
   message and support the response shapes returned by language servers.
 - Upstream status: intentionally local; no upstream report or merge is asserted.
+
+### Bounded startup stderr log
+
+- Applies to: v0.6.2
+- Change: append language-server stderr to `MICROBOSS_DATA/logs/lsp.log`; when
+  that file is at least 1 MiB, retain it as `lsp.log.1` and start a fresh log.
+- Purpose: keep startup failures available for diagnosis without unbounded
+  growth in the isolated Microboss data directory.
+- Upstream status: intentionally local; no upstream report or merge is asserted.
