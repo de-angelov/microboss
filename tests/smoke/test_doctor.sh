@@ -8,7 +8,9 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 FAKEBIN=$TMP/bin
 HOME_DIR=$TMP/home
 TOOLS=$HOME_DIR/.local/share/microboss/tools
-mkdir -p "$FAKEBIN" "$HOME_DIR" "$TOOLS/node_modules/.bin" "$TOOLS/node_modules/typescript/lib"
+CONFIG=$HOME_DIR/.config/microboss
+CACHE=$HOME_DIR/.cache/microboss
+mkdir -p "$FAKEBIN" "$HOME_DIR" "$CONFIG" "$CACHE" "$TOOLS/node_modules/.bin" "$TOOLS/node_modules/typescript/lib"
 
 cat > "$FAKEBIN/micro" <<'MICRO'
 #!/bin/sh
@@ -27,7 +29,7 @@ for binary in typescript-language-server ngserver vscode-json-language-server; d
 : > "$TOOLS/node_modules/typescript/lib/tsserver.js"
 
 run_doctor() {
-    env HOME="$HOME_DIR" MICROBOSS_DATA="$HOME_DIR/.local/share/microboss" \
+    env HOME="$HOME_DIR" MICROBOSS_CONFIG="$CONFIG" MICROBOSS_CACHE="$CACHE" MICROBOSS_DATA="$HOME_DIR/.local/share/microboss" \
         PATH="$FAKEBIN:/usr/bin:/bin" "$@" "$DOCTOR"
 }
 
@@ -42,6 +44,8 @@ run_doctor > "$TMP/healthy.out" 2>&1
 STATUS=$?
 check "$([ "$STATUS" -eq 0 ] && echo 0 || echo 1)" 'healthy Micro, Node and isolated toolchain pass'
 grep -q 'supports -config-dir' "$TMP/healthy.out" && check 0 'config-dir support is reported' || check 1 'config-dir support is reported'
+grep -q 'vendored lsp 0.6.2' "$TMP/healthy.out" && grep -q 'settings.json is valid JSON' "$TMP/healthy.out" && check 0 'pinned plugins and configuration JSON pass' || check 1 'pinned plugins and configuration JSON pass'
+grep -q 'config directory is writable' "$TMP/healthy.out" && grep -q 'data directory is writable' "$TMP/healthy.out" && grep -q 'cache directory is writable' "$TMP/healthy.out" && check 0 'isolated config, data and cache paths are writable' || check 1 'isolated config, data and cache paths are writable'
 
 FAKE_NODE_VERSION=v18.20.0 run_doctor > "$TMP/unsupported.out" 2>&1
 STATUS=$?
@@ -51,6 +55,13 @@ rm "$TOOLS/node_modules/typescript/lib/tsserver.js" "$TOOLS/node_modules/.bin/ng
 FAKE_MICRO_VERSION=2.0.10 run_doctor > "$TMP/missing.out" 2>&1
 STATUS=$?
 check "$([ "$STATUS" -ne 0 ] && grep -q 'Install Micro 2.0.13' "$TMP/missing.out" && grep -q 'ngserver is missing' "$TMP/missing.out" && grep -q 'tsserver.js is missing' "$TMP/missing.out" && echo 0 || echo 1)" 'missing and outdated components fail with fixes'
+
+rm -rf "$CACHE"
+env -u TERM -u COLORTERM HOME="$HOME_DIR" MICROBOSS_CONFIG="$CONFIG" MICROBOSS_CACHE="$CACHE" \
+    MICROBOSS_DATA="$HOME_DIR/.local/share/microboss" PATH="$FAKEBIN:/usr/bin:/bin" "$DOCTOR" > "$TMP/warnings.out" 2>&1
+STATUS=$?
+check "$([ "$STATUS" -ne 0 ] && grep -q 'cache directory is missing or not writable' "$TMP/warnings.out" && grep -q 'Create .*cache/microboss' "$TMP/warnings.out" && echo 0 || echo 1)" 'missing required path fails with actionable hint'
+grep -q 'WARN: TERM is unset' "$TMP/warnings.out" && grep -q 'WARN: COLORTERM is unset' "$TMP/warnings.out" && check 0 'unset terminal color variables produce warnings' || check 1 'unset terminal color variables produce warnings'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

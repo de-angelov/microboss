@@ -8,6 +8,7 @@ NODE_RANGE='^20.19.0 || ^22.12.0 || >=24.0.0'
 failures=0
 check_ok() { printf 'ok: %s\n' "$1"; }
 check_fail() { printf 'FAIL: %s\n  Fix: %s\n' "$1" "$2"; failures=$((failures + 1)); }
+check_warn() { printf 'WARN: %s\n  Hint: %s\n' "$1" "$2"; }
 
 resolve_script_dir() {
     _script=$1
@@ -23,6 +24,8 @@ resolve_script_dir() {
 SCRIPT_DIR=$(resolve_script_dir "$0") || { printf '%s: cannot locate doctor script\n' "$PROGRAM" >&2; exit 1; }
 ROOT=$(dirname "$SCRIPT_DIR")
 DATA_DIR=${MICROBOSS_DATA:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/microboss}
+CONFIG_DIR=${MICROBOSS_CONFIG:-${XDG_CONFIG_HOME:-${HOME:-}/.config}/microboss}
+CACHE_DIR=${MICROBOSS_CACHE:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/microboss}
 TOOLS_DIR=$DATA_DIR/tools
 
 if ! command -v micro >/dev/null 2>&1; then
@@ -38,6 +41,50 @@ else
     micro_help=$(micro -help 2>&1 || true)
     case $micro_help in *-config-dir*) check_ok 'Micro supports -config-dir' ;; *) check_fail 'Micro does not advertise -config-dir support' "Install Micro $MICRO_MIN_VERSION or newer, which supports -config-dir." ;; esac
 fi
+
+for plugin_version in 'lsp 0.6.2' 'filemanager 3.5.1' 'fzf 1.1.1'; do
+    plugin=${plugin_version% *}
+    expected=${plugin_version##* }
+    version_file=$ROOT/config/plug/$plugin/VERSION
+    if [ "$plugin" = lsp ]; then
+        actual=$(sed -n '1s/.*"\([^"]*\)".*/\1/p' "$ROOT/config/plug/lsp/main.lua")
+    else
+        actual=$(cat "$version_file" 2>/dev/null || true)
+    fi
+    if [ "$actual" = "$expected" ]; then
+        check_ok "vendored $plugin $actual"
+    else
+        check_fail "vendored $plugin version is ${actual:-missing} (expected $expected)" "Restore config/plug/$plugin from the distribution pinned at $expected."
+    fi
+done
+
+if command -v jq >/dev/null 2>&1; then
+    for config_file in settings.json bindings.json; do
+        if jq empty "$ROOT/config/$config_file" >/dev/null 2>&1; then
+            check_ok "config/$config_file is valid JSON"
+        else
+            check_fail "config/$config_file is missing or invalid JSON" "Restore or correct $ROOT/config/$config_file so it contains valid JSON."
+        fi
+    done
+else
+    check_fail 'jq is missing; cannot validate configuration JSON' 'Install jq and rerun microboss doctor.'
+fi
+
+for directory in "config:$CONFIG_DIR" "data:$DATA_DIR" "cache:$CACHE_DIR"; do
+    label=${directory%%:*}
+    path=${directory#*:}
+    if [ -d "$path" ] && [ -w "$path" ]; then
+        check_ok "$label directory is writable ($path)"
+    else
+        check_fail "$label directory is missing or not writable ($path)" "Create $path and grant the current user write access."
+    fi
+done
+
+if [ -n "${TERM:-}" ]; then check_ok "TERM is set ($TERM)"; else check_warn 'TERM is unset' 'Set TERM to your terminal type (for example xterm-256color) for reliable color and key handling.'; fi
+if [ -n "${COLORTERM:-}" ]; then check_ok "COLORTERM is set ($COLORTERM)"; else check_warn 'COLORTERM is unset' 'Set COLORTERM=truecolor if your terminal supports 24-bit color.'; fi
+for optional_binary in fzf rg; do
+    if command -v "$optional_binary" >/dev/null 2>&1; then check_ok "$optional_binary is available"; else check_warn "$optional_binary is missing from PATH" "Install $optional_binary to enable the associated optional workflow."; fi
+done
 
 if ! command -v node >/dev/null 2>&1; then
     check_fail 'Node.js is missing from PATH' "Install Node.js $NODE_RANGE."
