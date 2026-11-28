@@ -84,3 +84,78 @@ run_case src/ordinary.html typescript-language-server "file://$TMP/project" || e
 run_case libs/shared/src/lib.ts typescript-language-server "file://$TMP/project/libs/shared" || exit 1
 printf '{"dependencies":{}}\n' > "$TMP/project/package.json"
 run_case src/app.ts typescript-language-server "file://$TMP/project" || exit 1
+
+# Exercise the pinned Angular server against a copied, real Angular workspace.
+REAL="$TMP/angular-fixture"
+mkdir -p "$REAL"
+cp -a "$REPO_ROOT/tests/fixtures/angular/." "$REAL/"
+timeout 10m npm ci --prefix "$REAL" --ignore-scripts --no-audit --no-fund >/dev/null
+export ANGULAR_TOOLS="$REPO_ROOT/tools/node_modules" ANGULAR_FIXTURE="$REAL"
+python3 - <<'PY'
+import json, os, select, subprocess, time
+root = os.environ['ANGULAR_FIXTURE']
+tools = os.environ['ANGULAR_TOOLS']
+server = os.path.join(tools, '@angular/language-server/bin/ngserver')
+args = [server, '--stdio', '--tsProbeLocations', os.path.join(tools, 'typescript/lib'),
+        '--ngProbeLocations', os.path.join(tools, '@angular/language-server/bin')]
+proc = subprocess.Popen(args, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+seq = 0
+def send(method, params, request=False):
+    global seq
+    msg = {'jsonrpc':'2.0', 'method':method, 'params':params}
+    if request:
+        seq += 1; msg['id'] = seq
+    body = json.dumps(msg).encode()
+    proc.stdin.write(b'Content-Length: %d\r\n\r\n' % len(body) + body); proc.stdin.flush()
+    return seq if request else None
+def receive(deadline=15):
+    ready, _, _ = select.select([proc.stdout], [], [], deadline)
+    if not ready: raise AssertionError('timed out waiting for Angular language server')
+    headers = {}
+    while True:
+        line = proc.stdout.readline()
+        if line in (b'\r\n', b'\n'): break
+        key, value = line.decode().split(':', 1); headers[key.lower()] = value.strip()
+    return json.loads(proc.stdout.read(int(headers['content-length'])))
+def response(request_id):
+    end = time.time() + 15
+    while time.time() < end:
+        msg = receive(end-time.time())
+        if msg.get('id') == request_id: return msg
+    raise AssertionError('missing response ' + str(request_id))
+try:
+    uri = 'file://' + os.path.join(root, 'src/app.component.html')
+    tsuri = 'file://' + os.path.join(root, 'src/app.component.ts')
+    send('initialize', {'processId':None, 'rootUri':'file://' + root, 'capabilities':{'textDocument':{'completion':{'completionItem':{'snippetSupport':False}}}}}, True)
+    init = receive()
+    if init.get('error'): raise AssertionError(init['error'])
+    send('initialized', {})
+    text = open(os.path.join(root, 'src/app.component.html')).read()
+    send('textDocument/didOpen', {'textDocument':{'uri':uri,'languageId':'html','version':1,'text':text}})
+    diagnostics = None
+    until = time.time()+30
+    while time.time()<until:
+        msg=receive(until-time.time())
+        if msg.get('method') == 'textDocument/publishDiagnostics' and msg.get('params',{}).get('uri') == uri:
+            diagnostics=msg['params']['diagnostics']; break
+    if diagnostics is None: raise AssertionError('no template diagnostics published')
+    if not any('missingProperty' in d.get('message','') for d in diagnostics):
+        raise AssertionError('expected missingProperty diagnostic, got ' + repr(diagnostics))
+    print('ok - Angular template diagnostic')
+    # Completion after the prefix `greet` in the real template.
+    position = {'line':2,'character':10}
+    rid=send('textDocument/completion', {'textDocument':{'uri':uri},'position':position}, True)
+    result=response(rid).get('result') or {}
+    items=result.get('items',[]) if isinstance(result,dict) else result
+    if not any(i.get('label') == 'greeting' for i in items):
+        raise AssertionError('expected greeting completion, got ' + repr(items[:20]))
+    print('ok - Angular template completion')
+    rid=send('textDocument/definition', {'textDocument':{'uri':uri},'position':{'line':0,'character':10}}, True)
+    result=response(rid).get('result')
+    locations=result if isinstance(result,list) else ([result] if result else [])
+    if not any(x.get('uri') == tsuri for x in locations):
+        raise AssertionError('expected title definition in component TypeScript, got ' + repr(result))
+    print('ok - Angular template definition navigation')
+finally:
+    proc.kill(); proc.wait(timeout=5)
+PY

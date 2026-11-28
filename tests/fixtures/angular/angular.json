@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "projects": {
+    "fixture": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {}
+    }
+  }
+}
