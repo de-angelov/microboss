@@ -1,4 +1,4 @@
-name: Linux CI
+name: CI
 
 on:
   push:
@@ -9,15 +9,30 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-24.04
+            micro-archive: linux64
+          - platform: macos
+            runner: macos-14
+            micro-archive: osx
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install system prerequisites
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install --yes curl jq tmux xz-utils
+
+      - name: Install system prerequisites
+        if: runner.os == 'macOS'
+        run: brew install curl jq tmux xz
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -27,7 +42,7 @@ jobs:
       - name: Install Micro 2.0.13
         run: |
           curl --fail --location --retry 3 \
-            https://github.com/zyedidia/micro/releases/download/v2.0.13/micro-2.0.13-linux64.tar.gz \
+            "https://github.com/zyedidia/micro/releases/download/v2.0.13/micro-2.0.13-${{ matrix.micro-archive }}.tar.gz" \
             --output /tmp/micro.tar.gz
           tar -xzf /tmp/micro.tar.gz -C /tmp
           sudo install /tmp/micro-2.0.13/micro /usr/local/bin/micro
