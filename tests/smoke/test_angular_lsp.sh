@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify Angular TypeScript selects ngserver and standalone roots keep TS LS.
+# Verify Angular TypeScript and explicitly associated templates select ngserver.
 set -uo pipefail
 
 REPO_ROOT=$(CDPATH= cd -P "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -16,7 +16,8 @@ trap cleanup EXIT HUP INT TERM
 export HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home/.config" XDG_CACHE_HOME="$TMP/home/.cache" XDG_DATA_HOME="$TMP/home/.local/share"
 mkdir -p "$HOME" "$TMP/project/src" "$TMP/project/libs/shared/src" "$TMP/fakebin" "$TMP/tools/node_modules/typescript/lib" "$TMP/tools/node_modules/@angular/language-server/bin"
 cp -a "$REPO_ROOT/config" "$TMP/config"
-touch "$TMP/project/angular.json" "$TMP/project/src/app.ts" "$TMP/project/libs/shared/tsconfig.json" "$TMP/project/libs/shared/src/lib.ts"
+touch "$TMP/project/angular.json" "$TMP/project/src/app.ts" "$TMP/project/src/app.component.html" "$TMP/project/src/ordinary.html" "$TMP/project/libs/shared/tsconfig.json" "$TMP/project/libs/shared/src/lib.ts"
+printf "@Component({templateUrl: './app.component.html'})\nexport class App {}\n" > "$TMP/project/src/app.component.ts"
 printf '{"dependencies":{"@angular/core":"21.2.0"}}\n' > "$TMP/project/package.json"
 
 cat > "$TMP/fake-server" <<'PY'
@@ -42,7 +43,7 @@ chmod +x "$TMP/fake-server"
 ln -s "$TMP/fake-server" "$TMP/fakebin/ngserver"
 ln -s "$TMP/fake-server" "$TMP/fakebin/typescript-language-server"
 MICRO_BIN=$(command -v micro)
-export PATH="$TMP/fakebin:$PATH" MICROBOSS_DATA="$TMP" ANGULAR_LSP_LOG="$TMP/starts.jsonl"
+export PATH="$TMP/fakebin:$PATH" MICROBOSS_DATA="$TMP" ANGULAR_LSP_LOG="$TMP/starts.jsonl" MICRO_LSP="html=typescript-language-server --stdio,typescript=typescript-language-server --stdio"
 run_case() {
     local relative=$1 expected=$2 root=$3
     : > "$ANGULAR_LSP_LOG"
@@ -78,6 +79,8 @@ PY
 }
 
 run_case src/app.ts ngserver "file://$TMP/project" || exit 1
+run_case src/app.component.html ngserver "file://$TMP/project" || exit 1
+run_case src/ordinary.html typescript-language-server "file://$TMP/project" || exit 1
 run_case libs/shared/src/lib.ts typescript-language-server "file://$TMP/project/libs/shared" || exit 1
 printf '{"dependencies":{}}\n' > "$TMP/project/package.json"
 run_case src/app.ts typescript-language-server "file://$TMP/project" || exit 1
