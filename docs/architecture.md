@@ -100,6 +100,14 @@ The install is repeatable:
 - the toolchain is reinstalled only when its manifest, lockfile, or installation
   marker differs from the pinned source.
 
+## Doctor
+
+`microboss doctor` reports required checks for Micro and Node, the isolated
+language-server toolchain, vendored plugin versions, configuration JSON, and
+writable config/data/cache directories. It exits nonzero when a required check
+fails and prints a corrective hint. Missing `TERM`/`COLORTERM`, `fzf`, or `rg`
+are warnings because they affect terminal presentation or optional workflows.
+
 ## Verification
 
 ```sh
