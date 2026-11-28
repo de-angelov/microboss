@@ -38,12 +38,25 @@ resolve_script_dir() {
     CDPATH= cd -P "$(dirname "$_mb_script")" && pwd
 }
 
+BIN_DIR=$(resolve_script_dir "$0") || exit 1
+MICROBOSS_ROOT=$(dirname "$BIN_DIR")
+
+# Administrative commands do not need Micro or the launch environment.
+case ${1-} in
+    install)
+        shift
+        exec "$MICROBOSS_ROOT/scripts/install.sh" "$@"
+        ;;
+    version)
+        cat "$MICROBOSS_ROOT/VERSION"
+        exit $?
+        ;;
+esac
+
 if [ -z "${HOME:-}" ]; then
     die "HOME is not set; microboss needs it to find its config, data, and cache directories"
 fi
 
-BIN_DIR=$(resolve_script_dir "$0") || exit 1
-MICROBOSS_ROOT=$(dirname "$BIN_DIR")
 export MICROBOSS_ROOT
 
 # Isolated directories. Every one can be overridden, which keeps tests and

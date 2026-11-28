@@ -127,6 +127,35 @@ check_arg() {
     check_eq "$1" "$(log_value "arg$2")" "$3"
 }
 
+# --- Install and version commands --------------------------------------------
+
+COMMAND_ROOT="$TMP/command-root"
+mkdir -p "$COMMAND_ROOT/bin" "$COMMAND_ROOT/scripts"
+cp "$LAUNCHER" "$COMMAND_ROOT/bin/microboss"
+printf 'test-version\n' > "$COMMAND_ROOT/VERSION"
+cat > "$COMMAND_ROOT/scripts/install.sh" <<'INSTALL'
+#!/bin/sh
+printf 'argc=%s\n' "$#"
+i=0
+for arg in "$@"; do
+    i=$((i + 1))
+    printf 'arg%s=%s\n' "$i" "$arg"
+done
+INSTALL
+chmod +x "$COMMAND_ROOT/bin/microboss" "$COMMAND_ROOT/scripts/install.sh"
+
+run_launcher "$COMMAND_ROOT/bin/microboss" install --dev --prefix "$TMP/custom bin"
+check_eq "install exits 0" "$STATUS" "0"
+check_eq "install delegates options without its command" "$(sed -n 's/^argc=//p' "$OUT")" "3"
+check_eq "install delegates first option" "$(sed -n 's/^arg1=//p' "$OUT")" "--dev"
+check_eq "install delegates path with spaces" "$(sed -n 's/^arg3=//p' "$OUT")" "$TMP/custom bin"
+check_eq "install does not start Micro" "$(log_value argc)" ""
+
+run_launcher "$COMMAND_ROOT/bin/microboss" version
+check_eq "version exits 0" "$STATUS" "0"
+check_eq "version prints VERSION" "$(cat "$OUT")" "test-version"
+check_eq "version does not start Micro" "$(log_value argc)" ""
+
 # --- Syntax and executable bit ------------------------------------------------
 
 if bash -n "$LAUNCHER"; then
