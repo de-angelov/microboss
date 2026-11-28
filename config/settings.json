@@ -14,5 +14,5 @@
     "scrollspeed": 2,
     "filemanager.showdotfiles": false,
     "filemanager.showignored": false,
-    "lsp.server": "typescript=typescript-language-server --stdio,javascript=typescript-language-server --stdio,jsx=typescript-language-server --stdio,funscript=funscript-lsp"
+    "lsp.server": "typescript=typescript-language-server --stdio,javascript=typescript-language-server --stdio,jsx=typescript-language-server --stdio,css=vscode-css-language-server --stdio,scss=vscode-css-language-server --stdio,json=vscode-json-language-server --stdio,jsonc=vscode-json-language-server --stdio,funscript=funscript-lsp"
 }
