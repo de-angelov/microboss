@@ -74,6 +74,9 @@ end
 
 function startServer(buf, filetype, callback)
 	local root = projectRoot.find(buf.AbsPath)
+	local angular = filetype == "typescript" and projectRoot.classify(buf.AbsPath) or nil
+	local useAngular = angular ~= nil and angular.kind == "angular"
+	if useAngular then root = angular.angularRoot end
 	local bufferRootUri = getUriFromBuf({AbsPath = root})
 	rootUri = bufferRootUri
 	startedRoots[filetype] = startedRoots[filetype] or {}
@@ -98,7 +101,7 @@ function startServer(buf, filetype, callback)
 		local initOptions = part[3] or '{}'
 		local runCmd = table.remove(run, 1)
 		local args = run
-		if filetype == part[1] then
+		if filetype == part[1] and not (useAngular and filetype == "typescript") then
 			local instanceKey = filetype .. "\0" .. tostring(runCmd) .. " " .. table.concat(args, " ") .. "\0" .. bufferRootUri
 			if not serverInstances[instanceKey] then
 				serverInstances[instanceKey] = true
@@ -116,6 +119,28 @@ function startServer(buf, filetype, callback)
 			end
 			started = true
 		end
+	end
+	if useAngular then
+		local dataDir = go_os.Getenv("MICROBOSS_DATA") or ""
+		local toolsDir = filepath.Join(dataDir, "tools", "node_modules")
+		local runCmd = "ngserver"
+		local args = {"--stdio", "--tsProbeLocations", filepath.Join(toolsDir, "typescript", "lib"), "--ngProbeLocations", filepath.Join(toolsDir, "@angular", "language-server", "bin")}
+		local instanceKey = filetype .. "\0" .. runCmd .. " " .. table.concat(args, " ") .. "\0" .. bufferRootUri
+		if not serverInstances[instanceKey] then
+			serverInstances[instanceKey] = true
+			id[instanceKey] = 0
+			micro.Log("Starting Angular server", runCmd, bufferRootUri)
+			cmd[instanceKey] = shell.JobSpawn(runCmd, args, onStdout(instanceKey), onStderr, onExit(instanceKey), {})
+			local send = withSend(instanceKey)
+			currentAction[instanceKey] = { method = "initialize", response = function (bp, data)
+				send("initialized", "{}", true)
+				capabilities[filetype] = data.result and data.result.capabilities or {}
+				if cmd[filetype] == nil then cmd[filetype] = cmd[instanceKey] end
+				callback(bp.Buf, filetype)
+			end }
+			send(currentAction[instanceKey].method, fmt.Sprintf('{"processId": %.0f, "rootUri": "%s", "workspaceFolders": [{"name": "root", "uri": "%s"}], "initializationOptions": {}, "capabilities": {"textDocument": {"hover": {"contentFormat": ["plaintext", "markdown"]}, "publishDiagnostics": {"relatedInformation": false, "versionSupport": false, "codeDescriptionSupport": true, "dataSupport": true}, "signatureHelp": {"signatureInformation": {"documentationFormat": ["plaintext", "markdown"]}}}}}', go_os.Getpid(), bufferRootUri, bufferRootUri))
+		end
+		started = true
 	end
 	if started then return end
 end

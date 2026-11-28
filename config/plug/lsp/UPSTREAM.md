@@ -39,6 +39,17 @@ this copy and explain their purpose and upstream status in this file.
   while reusing a server instance for buffers in the same project root.
 - Upstream status: intentionally local; no upstream report or merge is asserted.
 
+### Angular TypeScript server routing
+
+- Applies to: v0.6.2
+- Change: route TypeScript buffers in confidently classified Angular workspaces
+  to the pinned `ngserver`, initializing at `angular.json`'s workspace root
+  and passing the installed TypeScript and Angular language-service probe
+  locations. Nested standalone TypeScript roots keep the TypeScript server.
+- Purpose: avoid duplicate TypeScript diagnostics while enabling Angular-aware
+  diagnostics and completion.
+- Upstream status: intentionally local; no upstream report or merge is asserted.
+
 ### Hover response display (`a288ef3`)
 
 - Applies to: v0.6.2
