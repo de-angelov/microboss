@@ -1,0 +1,6 @@
+filetype: jsonc
+
+detect:
+    filename: "\\.jsonc$"
+
+rules: []
