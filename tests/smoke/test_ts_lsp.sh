@@ -48,9 +48,15 @@ import json, sys
 path, server = sys.argv[1:]
 with open(path) as stream:
     settings = json.load(stream)
-expected = "typescript=typescript-language-server --stdio,javascript=typescript-language-server --stdio,jsx=typescript-language-server --stdio,funscript=funscript-lsp"
-if settings.get("lsp.server") != expected:
-    raise SystemExit("unexpected lsp.server mapping: " + str(settings.get("lsp.server")))
+servers = dict(entry.split("=", 1) for entry in settings.get("lsp.server", "").split(","))
+expected = {
+    "typescript":"typescript-language-server --stdio",
+    "javascript":"typescript-language-server --stdio",
+    "jsx":"typescript-language-server --stdio",
+    "funscript":"funscript-lsp",
+}
+if any(servers.get(language) != command for language, command in expected.items()):
+    raise SystemExit("unexpected lsp.server mappings: " + str(servers))
 settings["lsp.server"] = settings["lsp.server"].replace("typescript-language-server", server).replace("funscript-lsp", server)
 with open(path, "w") as stream:
     json.dump(settings, stream)
@@ -159,19 +165,41 @@ try:
     send({"jsonrpc":"2.0", "method":"textDocument/didOpen", "params":{
         "textDocument":{"uri":uri, "languageId":"typescriptreact", "version":1, "text":text},
     }})
-    next_id += 1
-    send({"jsonrpc":"2.0", "id":next_id, "method":"textDocument/completion", "params":{
-        "textDocument":{"uri":uri}, "position":{"line":1, "character":21},
-    }})
-    while True:
-        message = receive()
-        if message.get("id") == next_id:
-            break
-    result = message.get("result") or {}
+    def request(method, params):
+        global next_id
+        next_id += 1
+        request_id = next_id
+        send({"jsonrpc":"2.0", "id":request_id, "method":method, "params":params})
+        while True:
+            response = receive()
+            if response.get("id") == request_id:
+                if "error" in response:
+                    raise RuntimeError(method + " failed: " + repr(response["error"]))
+                return response.get("result")
+
+    text_document = {"textDocument":{"uri":uri}}
+    result = request("textDocument/completion", {
+        **text_document, "position":{"line":1, "character":21},
+    }) or {}
     items = result.get("items", result) if isinstance(result, dict) else result
     if not any(item.get("label") == "greeting" for item in items):
         raise RuntimeError("completion response did not include greeting: " + repr(items))
-    print("ok - pinned TypeScript server returns React symbol completion")
+    position = {**text_document, "position":{"line":1, "character":17}}
+    hover = request("textDocument/hover", position)
+    hover_text = json.dumps(hover)
+    if not hover or "greeting" not in hover_text or "string" not in hover_text:
+        raise RuntimeError("hover response did not describe greeting as a string: " + hover_text)
+    definition = request("textDocument/definition", position)
+    if not definition or definition[0].get("uri") != uri or definition[0].get("range", {}).get("start", {}).get("line") != 0:
+        raise RuntimeError("definition response did not point to greeting declaration: " + repr(definition))
+    references = request("textDocument/references", {
+        **position, "context":{"includeDeclaration":True},
+    }) or []
+    reference_lines = {location.get("range", {}).get("start", {}).get("line") for location in references
+                       if location.get("uri") == uri}
+    if not {0, 1}.issubset(reference_lines):
+        raise RuntimeError("references response did not include declaration and use: " + repr(references))
+    print("ok - pinned TypeScript server returns React completion, hover, definition, and references")
 finally:
     if proc.poll() is None:
         proc.terminate()
