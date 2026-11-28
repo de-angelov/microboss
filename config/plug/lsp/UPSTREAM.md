@@ -11,6 +11,15 @@ this copy and explain their purpose and upstream status in this file.
 
 ## Local patches
 
+### Per-buffer project root URIs
+
+- Applies to: v0.6.2
+- Change: load the local root helper, derive the initialization root from the
+  buffer path, and percent-encode file URI paths.
+- Purpose: initialize language servers at the nested TypeScript/JavaScript
+  project root and support paths containing spaces.
+- Upstream status: intentionally local; no upstream report or merge is asserted.
+
 ### React document language IDs
 
 - Applies to: v0.6.2

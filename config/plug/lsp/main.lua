@@ -9,6 +9,7 @@ local fmt = import("fmt")
 local go_os = import("os")
 local path = import("path")
 local filepath = import("path/filepath")
+local projectRoot = dofile(filepath.Join(config.ConfigDir, "plug/lsp/root.lua"))
 
 local cmd = {}
 local id = {}
@@ -39,8 +40,10 @@ end
 function getUriFromBuf(buf)
 	if buf == nil then return; end
 	local file = buf.AbsPath
-	local uri = fmt.Sprintf("file://%s", file)
-	return uri
+	local escaped = file:gsub("([^%w%-%._~/])", function(char)
+		return string.format("%%%02X", char:byte())
+	end)
+	return "file://" .. escaped
 end
 
 function mysplit (inputstr, sep)
@@ -67,9 +70,9 @@ function parseOptions(inputstr)
 	return t
 end
 
-function startServer(filetype, callback)
-	local wd, _ = go_os.Getwd()
-	rootUri = fmt.Sprintf("file://%s", wd)
+function startServer(buf, filetype, callback)
+	local root = projectRoot.find(buf.AbsPath)
+	rootUri = getUriFromBuf({AbsPath = root})
 	local envSettings, _ = go_os.Getenv("MICRO_LSP")
 	local settings = config.GetGlobalOption("lsp.server")
 	local fallback = "python=pylsp,go=gopls,typescript=deno lsp,javascript=deno lsp,markdown=deno lsp,json=deno lsp,jsonc=deno lsp,rust=rls,lua=lua-lsp,c++=clangd"
@@ -252,7 +255,7 @@ function onBufferOpen(buf)
 	local filetype = buf:FileType()
 	if filetype == "unknown" and filepath.Ext(buf.Path) == ".jsx" then filetype = "javascript" end
 	micro.Log("ONBUFFEROPEN", filetype)
-	if filetype ~= "unknown" and rootUri == "" and not cmd[filetype] then return startServer(filetype, handleInitialized); end
+	if filetype ~= "unknown" and rootUri == "" and not cmd[filetype] then return startServer(buf, filetype, handleInitialized); end
 	if cmd[filetype] then
 	    handleInitialized(buf, filetype)
 	end
