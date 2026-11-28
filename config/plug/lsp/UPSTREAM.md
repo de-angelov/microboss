@@ -11,6 +11,16 @@ this copy and explain their purpose and upstream status in this file.
 
 ## Local patches
 
+### React document language IDs
+
+- Applies to: v0.6.2
+- Change: send `typescriptreact` for `.tsx` buffers and `javascriptreact`
+  for `.jsx` buffers in `textDocument/didOpen`; preserve the Micro filetype for
+  all other extensions.
+- Purpose: provide React-aware language IDs to language servers while keeping
+  server selection based on Micro filetypes.
+- Upstream status: intentionally local; no upstream report or merge is asserted.
+
 ### Hover response display (`a288ef3`)
 
 - Applies to: v0.6.2

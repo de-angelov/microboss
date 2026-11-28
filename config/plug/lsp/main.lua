@@ -240,12 +240,17 @@ function handleInitialized(buf, filetype)
 	micro.Log("Found running lsp server for ", filetype, "firing textDocument/didOpen...")
 	local send = withSend(filetype)
 	local uri = getUriFromBuf(buf)
+	local languageId = filetype
+	local extension = filepath.Ext(buf.Path)
+	if extension == ".tsx" then languageId = "typescriptreact" end
+	if extension == ".jsx" then languageId = "javascriptreact" end
 	local content = util.String(buf:Bytes()):gsub("\\", "\\\\"):gsub("\n", "\\n"):gsub("\r", "\\r"):gsub('"', '\\"'):gsub("\t", "\\t")
-	send("textDocument/didOpen", fmt.Sprintf('{"textDocument": {"uri": "%s", "languageId": "%s", "version": 1, "text": "%s"}}', uri, filetype, content), true)
+	send("textDocument/didOpen", fmt.Sprintf('{"textDocument": {"uri": "%s", "languageId": "%s", "version": 1, "text": "%s"}}', uri, languageId, content), true)
 end
 
 function onBufferOpen(buf)
 	local filetype = buf:FileType()
+	if filetype == "unknown" and filepath.Ext(buf.Path) == ".jsx" then filetype = "javascript" end
 	micro.Log("ONBUFFEROPEN", filetype)
 	if filetype ~= "unknown" and rootUri == "" and not cmd[filetype] then return startServer(filetype, handleInitialized); end
 	if cmd[filetype] then
