@@ -1,5 +1,5 @@
 #!/bin/sh
-# Validate and stage a local microboss distribution without touching an install.
+# Validate, stage, and install a local microboss distribution.
 
 set -u
 
@@ -49,4 +49,48 @@ if ! cp -R "$SOURCE/bin" "$SOURCE/config" "$SOURCE/tools" "$STAGE/"; then
     rm -rf "$STAGE"
     die "cannot stage distribution"
 fi
-printf '%s\n' "$STAGE"
+
+if [ -z "${HOME:-}" ]; then
+    rm -rf "$STAGE"
+    die "HOME is not set"
+fi
+CONFIG_DIR=${MICROBOSS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/microboss}
+DATA_DIR=${MICROBOSS_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/microboss}
+CACHE_DIR=${MICROBOSS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/microboss}
+BIN_DIR=${MICROBOSS_BIN:-${HOME}/.local/bin}
+BACKUP_DIR=$CACHE_DIR/backups/update-$(date +%Y%m%d%H%M%S 2>/dev/null || printf run)-$$
+mkdir -p "$BACKUP_DIR" "$(dirname "$CONFIG_DIR")" "$DATA_DIR/tools" "$BIN_DIR" || {
+    rm -rf "$STAGE"
+    die "cannot create install directories"
+}
+
+backup() {
+    _backup_src=$1 _backup_dest=$2
+    [ -e "$_backup_src" ] || [ -L "$_backup_src" ] || return 0
+    mkdir -p "$(dirname "$_backup_dest")" || die "cannot create backup directory"
+    if [ -L "$_backup_src" ]; then
+        ln -s "$(readlink "$_backup_src")" "$_backup_dest" || die "cannot back up $_backup_src"
+    elif [ -d "$_backup_src" ]; then
+        cp -R "$_backup_src" "$_backup_dest" || die "cannot back up $_backup_src"
+    else
+        cp -p "$_backup_src" "$_backup_dest" || die "cannot back up $_backup_src"
+    fi
+}
+replace_dir() {
+    _replace_src=$1 _replace_dest=$2 _replace_name=$3
+    backup "$_replace_dest" "$BACKUP_DIR/$_replace_name"
+    _replace_new=${_replace_dest}.microboss-update-$$
+    rm -rf "$_replace_new"
+    cp -R "$_replace_src" "$_replace_new" || die "cannot stage $_replace_dest"
+    rm -rf "$_replace_dest" && mv "$_replace_new" "$_replace_dest" || die "cannot replace $_replace_dest"
+}
+
+replace_dir "$STAGE/config" "$CONFIG_DIR" config
+for _file in package.json package-lock.json; do
+    backup "$DATA_DIR/tools/$_file" "$BACKUP_DIR/tools/$_file"
+    cp -p "$STAGE/tools/$_file" "$DATA_DIR/tools/$_file" || die "cannot install tools/$_file"
+done
+backup "$BIN_DIR/microboss" "$BACKUP_DIR/launcher"
+cp -p "$STAGE/bin/microboss" "$BIN_DIR/microboss" || die "cannot install launcher"
+rm -rf "$STAGE"
+printf 'updated; backup: %s\n' "$BACKUP_DIR"
