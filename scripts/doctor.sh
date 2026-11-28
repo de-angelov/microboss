@@ -133,6 +133,18 @@ else
     check_fail 'isolated TypeScript tsserver.js is missing' "Run microboss install to install the pinned toolchain under $TOOLS_DIR."
 fi
 
+LSP_LOG=$DATA_DIR/logs/lsp.log
+if [ -f "$LSP_LOG" ]; then
+    lsp_error=$(awk 'NF { line = $0 } END { print line }' "$LSP_LOG")
+    if [ -n "$lsp_error" ]; then
+        check_warn "recent LSP startup stderr in $LSP_LOG: $lsp_error" "Review the isolated LSP log at $LSP_LOG."
+    else
+        check_ok "isolated LSP log is empty ($LSP_LOG)"
+    fi
+else
+    check_ok "isolated LSP log is not present ($LSP_LOG)"
+fi
+
 [ "$json" = 1 ] && printf '\n]\n'
 [ "$failures" -eq 0 ] || exit 1
 if [ "$json" = 0 ]; then printf 'Doctor checks passed.\n'; fi
