@@ -1,0 +1,68 @@
+#!/bin/sh
+# Check Micro and the isolated microboss language-server toolchain.
+set -u
+
+PROGRAM=microboss
+MICRO_MIN_VERSION=2.0.13
+NODE_RANGE='^20.19.0 || ^22.12.0 || >=24.0.0'
+failures=0
+check_ok() { printf 'ok: %s\n' "$1"; }
+check_fail() { printf 'FAIL: %s\n  Fix: %s\n' "$1" "$2"; failures=$((failures + 1)); }
+
+resolve_script_dir() {
+    _script=$1
+    case $_script in */*) ;; *) _script=$(command -v "$_script" 2>/dev/null) || return 1 ;; esac
+    while [ -L "$_script" ]; do
+        _dir=$(CDPATH= cd -P "$(dirname "$_script")" 2>/dev/null && pwd) || return 1
+        _target=$(readlink "$_script") || return 1
+        case $_target in /*) _script=$_target ;; *) _script=$_dir/$_target ;; esac
+    done
+    CDPATH= cd -P "$(dirname "$_script")" && pwd
+}
+
+SCRIPT_DIR=$(resolve_script_dir "$0") || { printf '%s: cannot locate doctor script\n' "$PROGRAM" >&2; exit 1; }
+ROOT=$(dirname "$SCRIPT_DIR")
+DATA_DIR=${MICROBOSS_DATA:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/microboss}
+TOOLS_DIR=$DATA_DIR/tools
+
+if ! command -v micro >/dev/null 2>&1; then
+    check_fail 'Micro is missing from PATH' "Install Micro $MICRO_MIN_VERSION or newer and ensure micro is on PATH."
+else
+    micro_version=$(micro -version 2>&1 || true)
+    micro_num=$(printf '%s\n' "$micro_version" | sed -n 's/.*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1.\2.\3/p' | head -n 1)
+    if [ -z "$micro_num" ] || [ "$(printf '%s\n%s\n' "$MICRO_MIN_VERSION" "$micro_num" | sort -V | head -n 1)" != "$MICRO_MIN_VERSION" ]; then
+        check_fail "Micro version is too old or unrecognized (${micro_version:-unknown})" "Install Micro $MICRO_MIN_VERSION or newer."
+    else
+        check_ok "Micro $micro_num"
+    fi
+    micro_help=$(micro -help 2>&1 || true)
+    case $micro_help in *-config-dir*) check_ok 'Micro supports -config-dir' ;; *) check_fail 'Micro does not advertise -config-dir support' "Install Micro $MICRO_MIN_VERSION or newer, which supports -config-dir." ;; esac
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+    check_fail 'Node.js is missing from PATH' "Install Node.js $NODE_RANGE."
+else
+    node_version=$(node --version 2>/dev/null || true)
+    version=${node_version#v}; major=${version%%.*}; rest=${version#*.}; minor=${rest%%.*}
+    supported=0
+    case $major:$minor in
+        *[!0-9:]*|:*) ;;
+        *)
+            if { [ "$major" -eq 20 ] && [ "$minor" -ge 19 ]; } ||
+                { [ "$major" -eq 22 ] && [ "$minor" -ge 12 ]; } || [ "$major" -ge 24 ]; then supported=1; fi
+            ;;
+    esac
+    if [ "$supported" -eq 1 ]; then check_ok "Node.js $node_version (supported)"; else check_fail "Node.js version is unsupported (${node_version:-unknown})" "Install Node.js $NODE_RANGE."; fi
+fi
+
+for binary in typescript-language-server ngserver vscode-json-language-server; do
+    if [ -x "$TOOLS_DIR/node_modules/.bin/$binary" ]; then check_ok "isolated $binary is installed"; else check_fail "isolated $binary is missing" "Run microboss install to install the pinned toolchain under $TOOLS_DIR."; fi
+done
+if [ -f "$TOOLS_DIR/node_modules/typescript/lib/tsserver.js" ]; then
+    check_ok 'isolated TypeScript tsserver.js is installed'
+else
+    check_fail 'isolated TypeScript tsserver.js is missing' "Run microboss install to install the pinned toolchain under $TOOLS_DIR."
+fi
+
+[ "$failures" -eq 0 ] || exit 1
+printf 'Doctor checks passed.\n'
