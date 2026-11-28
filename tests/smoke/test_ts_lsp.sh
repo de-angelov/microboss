@@ -97,3 +97,100 @@ for file in app.ts app.js app.jsx app.fun; do
     fi
     tmux -L "$SOCKET" kill-session -t "$SESSION" >/dev/null 2>&1 || true
 done
+
+# Exercise the pinned real TypeScript server against a disposable copy of a
+# small React project. The checked-in fixture is never opened or modified.
+TOOLCHAIN_BIN="$REPO_ROOT/tools/node_modules/.bin"
+TS_SERVER="$TOOLCHAIN_BIN/typescript-language-server"
+if [ ! -x "$TS_SERVER" ]; then
+    printf 'missing pinned TypeScript language server: %s\n' "$TS_SERVER" >&2
+    exit 1
+fi
+mkdir -p "$TMP/react-project"
+FIXTURE_HASH=$(shasum -a 256 "$REPO_ROOT/tests/fixtures/react-ts/App.tsx" "$REPO_ROOT/tests/fixtures/react-ts/tsconfig.json")
+cp -a "$REPO_ROOT/tests/fixtures/react-ts/." "$TMP/react-project/"
+PATH="$TOOLCHAIN_BIN:$PATH"
+export PATH
+python3 - "$TS_SERVER" "$TMP/react-project" <<'PY' || exit $?
+import json, os, pathlib, select, subprocess, sys
+
+server, project = sys.argv[1:]
+source = pathlib.Path(project, "App.tsx")
+uri = source.as_uri()
+text = source.read_text()
+proc = subprocess.Popen(
+    [server, "--stdio"], cwd=project, stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=False,
+)
+next_id = 0
+
+def send(message):
+    body = json.dumps(message).encode()
+    proc.stdin.write(b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
+    proc.stdin.flush()
+
+def receive(timeout=15):
+    ready, _, _ = select.select([proc.stdout], [], [], timeout)
+    if not ready:
+        raise RuntimeError("timed out waiting for TypeScript language server")
+    headers = {}
+    while True:
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError("TypeScript language server exited: " + proc.stderr.read().decode(errors="replace"))
+        if line in (b"\r\n", b"\n"):
+            break
+        key, value = line.decode().split(":", 1)
+        headers[key.lower()] = value.strip()
+    return json.loads(proc.stdout.read(int(headers["content-length"])))
+
+try:
+    next_id += 1
+    send({"jsonrpc":"2.0", "id":next_id, "method":"initialize", "params":{
+        "processId":os.getpid(), "rootUri":pathlib.Path(project).as_uri(),
+        "capabilities":{"textDocument":{"completion":{"completionItem":{"snippetSupport":False}}}},
+        "workspaceFolders":[{"uri":pathlib.Path(project).as_uri(), "name":"react-ts"}],
+    }})
+    while True:
+        initialized = receive()
+        if initialized.get("id") == next_id:
+            break
+    send({"jsonrpc":"2.0", "method":"initialized", "params":{}})
+    send({"jsonrpc":"2.0", "method":"textDocument/didOpen", "params":{
+        "textDocument":{"uri":uri, "languageId":"typescriptreact", "version":1, "text":text},
+    }})
+    next_id += 1
+    send({"jsonrpc":"2.0", "id":next_id, "method":"textDocument/completion", "params":{
+        "textDocument":{"uri":uri}, "position":{"line":1, "character":21},
+    }})
+    while True:
+        message = receive()
+        if message.get("id") == next_id:
+            break
+    result = message.get("result") or {}
+    items = result.get("items", result) if isinstance(result, dict) else result
+    if not any(item.get("label") == "greeting" for item in items):
+        raise RuntimeError("completion response did not include greeting: " + repr(items))
+    print("ok - pinned TypeScript server returns React symbol completion")
+finally:
+    if proc.poll() is None:
+        proc.terminate()
+        proc.wait(timeout=5)
+PY
+
+if node "$REPO_ROOT/tools/node_modules/typescript/bin/tsc" --project "$TMP/react-project/tsconfig.json" --pretty false >"$TMP/diagnostics.log" 2>&1; then
+    printf 'not ok - pinned TypeScript reports the known React fixture diagnostic\n' >&2
+    exit 1
+fi
+if ! grep -Fq "Type 'number' is not assignable to type 'string'." "$TMP/diagnostics.log"; then
+    printf 'not ok - pinned TypeScript reports the known React fixture diagnostic\n' >&2
+    cat "$TMP/diagnostics.log" >&2
+    exit 1
+fi
+printf 'ok - pinned TypeScript reports the known React fixture diagnostic\n'
+
+if [ "$FIXTURE_HASH" != "$(shasum -a 256 "$REPO_ROOT/tests/fixtures/react-ts/App.tsx" "$REPO_ROOT/tests/fixtures/react-ts/tsconfig.json")" ]; then
+    printf 'not ok - React source fixture remains unchanged\n' >&2
+    exit 1
+fi
+printf 'ok - React source fixture remains unchanged\n'
