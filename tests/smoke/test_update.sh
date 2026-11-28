@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for local distribution validation and staging.
+# Smoke test for update dispatch and local distribution validation/staging.
 
 set -uo pipefail
 
@@ -100,6 +100,44 @@ fi
 AFTER=$(cd "$INSTALL" && cksum managed-file)
 if [ "$BEFORE" = "$AFTER" ]; then ok "unrelated installation files remain unchanged"; else not_ok "unrelated installation files remain unchanged"; fi
 if [ "$(cat "$HOME_TEST/.config/micro/settings.json")" = 'personal micro config' ]; then ok "personal Micro config remains untouched"; else not_ok "personal Micro config remains untouched"; fi
+
+# Exercise the public command boundary with stubs so dispatch, explicit local
+# source forwarding, doctor ordering, and failure short-circuiting are visible.
+COMMAND_ROOT="$TMP/command-root"
+mkdir -p "$COMMAND_ROOT/bin" "$COMMAND_ROOT/scripts"
+cp "$REPO_ROOT/bin/microboss" "$COMMAND_ROOT/bin/microboss"
+cat > "$COMMAND_ROOT/scripts/update.sh" <<'UPDATE'
+#!/bin/sh
+printf 'update:%s\n' "$*" >> "$MICROBOSS_COMMAND_LOG"
+exit "${UPDATE_STATUS:-0}"
+UPDATE
+cat > "$COMMAND_ROOT/scripts/doctor.sh" <<'DOCTOR'
+#!/bin/sh
+printf 'doctor\n' >> "$MICROBOSS_COMMAND_LOG"
+DOCTOR
+chmod +x "$COMMAND_ROOT/bin/microboss" "$COMMAND_ROOT/scripts/update.sh" "$COMMAND_ROOT/scripts/doctor.sh"
+COMMAND_LOG="$TMP/command.log"
+if HOME="$HOME_TEST" MICROBOSS_COMMAND_LOG="$COMMAND_LOG" "$COMMAND_ROOT/bin/microboss" update "$SOURCE" > "$TMP/command-output" 2> "$TMP/command-error"; then
+    ok "update command succeeds for an explicit local source"
+else
+    not_ok "update command succeeds for an explicit local source"
+fi
+if [ "$(sed -n '1p' "$COMMAND_LOG")" = "update:$SOURCE" ] && [ "$(sed -n '2p' "$COMMAND_LOG")" = doctor ]; then
+    ok "update dispatches the source then runs doctor"
+else
+    not_ok "update dispatches the source then runs doctor"
+fi
+: > "$COMMAND_LOG"
+if HOME="$HOME_TEST" MICROBOSS_COMMAND_LOG="$COMMAND_LOG" UPDATE_STATUS=7 "$COMMAND_ROOT/bin/microboss" update "$SOURCE" > "$TMP/command-output" 2> "$TMP/command-error"; then
+    not_ok "update failure is propagated"
+else
+    ok "update failure is propagated"
+fi
+if [ "$(cat "$COMMAND_LOG")" = "update:$SOURCE" ]; then
+    ok "doctor is skipped after update failure"
+else
+    not_ok "doctor is skipped after update failure"
+fi
 
 if [ "$FAIL" -eq 0 ]; then
     printf '# %d checks passed\n' "$PASS"
