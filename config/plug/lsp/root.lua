@@ -57,4 +57,28 @@ function M.findAngular(bufferPath)
 	return nil
 end
 
+local function containsAngularCore(packagePath)
+	local file = io.open(packagePath, "r")
+	if file == nil then return false end
+	local contents = file:read("*a") or ""
+	file:close()
+	return contents:find('"@angular/core"', 1, true) ~= nil
+end
+
+-- Classify workspace context without inferring which component owns a template.
+function M.classify(bufferPath)
+	local tsRoot = M.find(bufferPath)
+	local angularRoot = M.findAngular(bufferPath)
+	if angularRoot == nil or not containsAngularCore(angularRoot .. "/package.json") then
+		return { kind = "typescript", root = tsRoot, tsRoot = tsRoot, angularRoot = nil,
+			templateOwnership = "ambiguous" }
+	end
+	local kind = "angular"
+	if tsRoot ~= angularRoot and tsRoot:sub(1, #angularRoot + 1) == angularRoot .. "/" then
+		kind = "nested_typescript"
+	end
+	return { kind = kind, root = tsRoot, tsRoot = tsRoot, angularRoot = angularRoot,
+		templateOwnership = "ambiguous" }
+end
+
 return M

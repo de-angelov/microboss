@@ -21,11 +21,15 @@ export XDG_CACHE_HOME="$TMP/home/.cache" XDG_DATA_HOME="$TMP/home/.local/share"
 mkdir -p "$HOME" "$TMP/config/plug/rootprobe" \
     "$TMP/fixture/outer/nested/src" "$TMP/fixture/missing/a/b" \
     "$TMP/fixture/workspace/app/src" \
+    "$TMP/fixture/workspace/libs/shared/src" \
     "$TMP/fixture/dependencies/node_modules/package/src"
 cp "$REPO_ROOT/config/plug/lsp/root.lua" "$TMP/config/plug/rootprobe/root.lua"
 touch "$TMP/fixture/outer/package.json" "$TMP/fixture/outer/nested/tsconfig.json"
 touch "$TMP/fixture/outer/angular.json" "$TMP/fixture/workspace/angular.json"
+printf '{"dependencies":{"@angular/core":"21.2.0"}}\n' > "$TMP/fixture/outer/package.json"
+printf '{"dependencies":{"@angular/core":"21.2.0"}}\n' > "$TMP/fixture/workspace/package.json"
 touch "$TMP/fixture/workspace/app/tsconfig.json"
+touch "$TMP/fixture/workspace/libs/shared/tsconfig.json"
 touch "$TMP/fixture/dependencies/package.json"
 touch "$TMP/fixture/dependencies/node_modules/package/package.json"
 cat > "$TMP/config/plug/rootprobe/main.lua" <<'LUA'
@@ -52,6 +56,18 @@ function init()
         if case[2] == case[3] then micro.Log("ROOTTEST PASS " .. case[1])
         else micro.Log("ROOTTEST FAIL " .. case[1] .. " got=" .. tostring(case[2])) end
     end
+    local classified = {
+        {"class_angular", root.classify(base .. "/outer/src/file.ts"), "angular"},
+        {"class_non_angular", root.classify(base .. "/missing/a/b/file.ts"), "typescript"},
+        {"class_nested_library", root.classify(base .. "/workspace/libs/shared/src/file.ts"), "nested_typescript"},
+    }
+    for _, case in ipairs(classified) do
+        if case[2].kind == case[3] then micro.Log("ROOTTEST PASS " .. case[1])
+        else micro.Log("ROOTTEST FAIL " .. case[1] .. " got=" .. tostring(case[2].kind)) end
+    end
+    local ambiguity = root.classify(base .. "/workspace/app/src/component.html")
+    if ambiguity.templateOwnership == "ambiguous" then micro.Log("ROOTTEST PASS template_ambiguous")
+    else micro.Log("ROOTTEST FAIL template_ambiguous") end
 end
 LUA
 export ROOT_HELPER="$TMP/config/plug/rootprobe/root.lua" ROOT_FIXTURE="$TMP/fixture"
@@ -63,7 +79,7 @@ for _ in $(seq 1 60); do
     "$TMUX_BIN" -L "$SOCKET" has-session -t "$SESSION" >/dev/null 2>&1 || break
     sleep 0.1
 done
-if [ "$(grep -c 'ROOTTEST PASS' "$LOG" 2>/dev/null || true)" = 7 ]; then
+if [ "$(grep -c 'ROOTTEST PASS' "$LOG" 2>/dev/null || true)" = 11 ]; then
     echo 'root detection fixtures passed'
     exit 0
 fi
