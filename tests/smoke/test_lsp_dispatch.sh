@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify LSP initialization uses the nearest project root and escapes spaces.
+# Verify all configured servers start with the nearest project root URI.
 
 set -uo pipefail
 
@@ -34,8 +34,8 @@ while True:
         headers[key.lower()] = value.strip()
     message = json.loads(sys.stdin.buffer.read(int(headers["content-length"])))
     if message.get("method") == "initialize":
-        with open(log, "w") as stream:
-            stream.write(message["params"]["rootUri"])
+        with open(log, "a") as stream:
+            stream.write(sys.argv[1] + " " + message["params"]["rootUri"] + "\n")
         body = json.dumps({"jsonrpc":"2.0", "id":message["id"], "result":{"capabilities":{}}}).encode()
         sys.stdout.buffer.write(b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
         sys.stdout.buffer.flush()
@@ -45,7 +45,7 @@ python3 - "$TMP/config/settings.json" "$TMP/fake-lsp" <<'PY'
 import json, sys
 path, server = sys.argv[1:]
 with open(path) as stream: settings = json.load(stream)
-settings["lsp.server"] = f"typescript={server}"
+settings["lsp.server"] = f"typescript={server} first,typescript={server} second"
 with open(path, "w") as stream: json.dump(settings, stream)
 PY
 
@@ -56,14 +56,14 @@ tmux -L "$SOCKET" new-session -d -s "$SESSION" -x 100 -y 30 \
     "cd '$TMP' && DISPATCH_LOG='$DISPATCH_LOG' '$MICRO_BIN' -config-dir '$TMP/config' '$TMP/workspace/nested project/src/app.ts'"
 found=0
 for _ in $(seq 1 80); do
-    if [ -f "$DISPATCH_LOG" ]; then found=1; break; fi
+    if [ -f "$DISPATCH_LOG" ] && [ "$(wc -l < "$DISPATCH_LOG")" -ge 2 ]; then found=1; break; fi
     tmux -L "$SOCKET" has-session -t "$SESSION" >/dev/null 2>&1 || break
     sleep 0.1
 done
-if [ "$found" -eq 1 ] && [ "$(cat "$DISPATCH_LOG")" = "$expected" ]; then
-    printf 'ok - fake server receives escaped nested project root URI\n'
+if [ "$found" -eq 1 ] && [ "$(wc -l < "$DISPATCH_LOG")" -eq 2 ] && [ "$(sort -u "$DISPATCH_LOG" | wc -l)" -eq 2 ] && [ "$(awk '{print $2}' "$DISPATCH_LOG" | sort -u | wc -l)" -eq 1 ] && [ "$(awk 'NR == 1 {print $2}' "$DISPATCH_LOG")" = "$expected" ]; then
+    printf 'ok - distinct servers receive escaped nested project root URI\n'
 else
-    printf 'not ok - fake server receives escaped nested project root URI\nexpected: %s\nactual: %s\n' \
+    printf 'not ok - distinct servers receive escaped nested project root URI\nexpected two lines of: %s\nactual: %s\n' \
         "$expected" "$(cat "$DISPATCH_LOG" 2>/dev/null || true)" >&2
     tmux -L "$SOCKET" capture-pane -p -t "$SESSION" >&2 2>/dev/null || true
     cat "$HOME/.cache/micro/log.txt" >&2 2>/dev/null || true
