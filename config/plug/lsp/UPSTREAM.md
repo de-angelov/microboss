@@ -8,3 +8,15 @@
 
 The upstream plugin is vendored here. Record subsequent local patches against
 this copy and explain their purpose and upstream status in this file.
+
+## Local patches
+
+### Hover response display (`a288ef3`)
+
+- Applies to: v0.6.2
+- Change: render hover response text in a horizontally split `Hover` buffer
+  instead of sending it to the transient info bar. Handle both markup-style
+  contents with a `value` field and plain text content entries.
+- Purpose: keep hover documentation readable when it is longer than an info-bar
+  message and support the response shapes returned by language servers.
+- Upstream status: intentionally local; no upstream report or merge is asserted.
