@@ -14,5 +14,5 @@
     "scrollspeed": 2,
     "filemanager.showdotfiles": false,
     "filemanager.showignored": false,
-    "lsp.server": "funscript=funscript-lsp"
+    "lsp.server": "typescript=typescript-language-server --stdio,javascript=typescript-language-server --stdio,jsx=typescript-language-server --stdio,funscript=funscript-lsp"
 }
