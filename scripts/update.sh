@@ -4,7 +4,11 @@
 set -u
 
 die() {
-    printf 'microboss-update: %s\n' "$1" >&2
+    _message=$1
+    if [ "${ACTIVE:-0}" -eq 1 ]; then
+        rollback
+    fi
+    printf 'microboss-update: %s\n' "$_message" >&2
     exit 1
 }
 
@@ -76,21 +80,46 @@ backup() {
         cp -p "$_backup_src" "$_backup_dest" || die "cannot back up $_backup_src"
     fi
 }
+
+restore() {
+    _restore_src=$1 _restore_dest=$2
+    rm -rf "$_restore_dest" || return 1
+    if [ -e "$_restore_src" ] || [ -L "$_restore_src" ]; then
+        mkdir -p "$(dirname "$_restore_dest")" || return 1
+        cp -R "$_restore_src" "$_restore_dest" || return 1
+    fi
+}
+ACTIVE=0
+rollback() {
+    [ "$ACTIVE" -eq 1 ] || return 0
+    _rollback_failed=0
+    restore "$BACKUP_DIR/config" "$CONFIG_DIR" || _rollback_failed=1
+    restore "$BACKUP_DIR/tools/package.json" "$DATA_DIR/tools/package.json" || _rollback_failed=1
+    restore "$BACKUP_DIR/tools/package-lock.json" "$DATA_DIR/tools/package-lock.json" || _rollback_failed=1
+    restore "$BACKUP_DIR/launcher" "$BIN_DIR/microboss" || _rollback_failed=1
+    ACTIVE=0
+    if [ "$_rollback_failed" -ne 0 ]; then
+        printf 'microboss-update: rollback was incomplete; recover originals from %s\n' "$BACKUP_DIR" >&2
+    fi
+}
 replace_dir() {
-    _replace_src=$1 _replace_dest=$2 _replace_name=$3
-    backup "$_replace_dest" "$BACKUP_DIR/$_replace_name"
+    _replace_src=$1 _replace_dest=$2
     _replace_new=${_replace_dest}.microboss-update-$$
     rm -rf "$_replace_new"
     cp -R "$_replace_src" "$_replace_new" || die "cannot stage $_replace_dest"
     rm -rf "$_replace_dest" && mv "$_replace_new" "$_replace_dest" || die "cannot replace $_replace_dest"
 }
 
-replace_dir "$STAGE/config" "$CONFIG_DIR" config
+backup "$CONFIG_DIR" "$BACKUP_DIR/config"
+backup "$DATA_DIR/tools/package.json" "$BACKUP_DIR/tools/package.json"
+backup "$DATA_DIR/tools/package-lock.json" "$BACKUP_DIR/tools/package-lock.json"
+backup "$BIN_DIR/microboss" "$BACKUP_DIR/launcher"
+ACTIVE=1
+replace_dir "$STAGE/config" "$CONFIG_DIR"
 for _file in package.json package-lock.json; do
-    backup "$DATA_DIR/tools/$_file" "$BACKUP_DIR/tools/$_file"
     cp -p "$STAGE/tools/$_file" "$DATA_DIR/tools/$_file" || die "cannot install tools/$_file"
 done
-backup "$BIN_DIR/microboss" "$BACKUP_DIR/launcher"
 cp -p "$STAGE/bin/microboss" "$BIN_DIR/microboss" || die "cannot install launcher"
+ACTIVE=0
 rm -rf "$STAGE"
 printf 'updated; backup: %s\n' "$BACKUP_DIR"
