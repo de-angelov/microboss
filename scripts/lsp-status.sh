@@ -12,11 +12,13 @@ import sys
 repo, *args = sys.argv[1:]
 json_output = False
 path = os.getcwd()
+path_seen = False
 for arg in args:
     if arg == "--json":
         json_output = True
-    elif path == os.getcwd():
+    elif not path_seen:
         path = os.path.abspath(arg)
+        path_seen = True
     else:
         print("usage: lsp-status.sh [--json] [project-path]", file=sys.stderr)
         raise SystemExit(2)
@@ -71,7 +73,7 @@ if angular:
 
 result = {"project": path, "typescript_root": ts_root,
           "angular_root": angular_root if angular else None,
-          "selected_root": selected_root, "kind": kind,
+          "project_root": selected_root, "selected_root": selected_root, "kind": kind,
           "server": server, "warning": warning}
 if json_output:
     print(json.dumps(result, sort_keys=True))
@@ -79,7 +81,7 @@ else:
     print(f"Project: {path}\nTypeScript root: {ts_root}")
     if angular_root:
         print(f"Angular root: {angular_root if angular else 'detected, package is not Angular'}")
-    print(f"Selected root: {selected_root}\nSelected server: {server}")
+    print(f"Project root: {selected_root}\nServer: {server}")
     if warning:
         print(f"Warning: {warning}")
 PY

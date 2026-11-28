@@ -56,6 +56,10 @@ case ${1-} in
         shift
         exec "$MICROBOSS_ROOT/scripts/doctor.sh" "$@"
         ;;
+    lsp)
+        shift
+        exec "$MICROBOSS_ROOT/scripts/lsp-status.sh" "$@"
+        ;;
     version)
         cat "$MICROBOSS_ROOT/VERSION"
         exit $?
