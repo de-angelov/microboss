@@ -53,6 +53,16 @@ this copy and explain their purpose and upstream status in this file.
   diagnostics and completion.
 - Upstream status: intentionally local; no upstream report or merge is asserted.
 
+### Ordinary HTML server routing
+
+- Applies to: v0.6.2
+- Change: configure `vscode-html-language-server --stdio` for HTML buffers;
+  explicitly associated Angular component templates continue to route only to
+  `ngserver`.
+- Purpose: provide HTML language features in ordinary HTML files without
+  starting both HTML and Angular servers for a component template.
+- Upstream status: intentionally local; no upstream report or merge is asserted.
+
 ### Hover response display (`a288ef3`)
 
 - Applies to: v0.6.2

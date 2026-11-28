@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify CSS and JSON server routes start lazily and are reused per project root.
+# Verify web server routes start lazily, select correctly, and reuse processes.
 
 set -uo pipefail
 
@@ -34,7 +34,7 @@ while True:
     message = json.loads(sys.stdin.buffer.read(int(headers["content-length"])))
     if message.get("method") == "initialize":
         with open(os.environ["WEB_LSP_LOG"], "a") as stream:
-            stream.write(sys.argv[1] + "\n")
+            stream.write(os.path.basename(sys.argv[0]) + "\n")
         body = json.dumps({"jsonrpc":"2.0", "id":message["id"], "result":{"capabilities":{}}}).encode()
         sys.stdout.buffer.write(b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body)
         sys.stdout.buffer.flush()
@@ -53,6 +53,7 @@ expected = {
     "javascript": "typescript-language-server --stdio",
     "jsx": "typescript-language-server --stdio",
     "funscript": "funscript-lsp",
+    "html": "vscode-html-language-server --stdio",
     "css": "vscode-css-language-server --stdio",
     "scss": "vscode-css-language-server --stdio",
     "json": "vscode-json-language-server --stdio",
@@ -60,15 +61,21 @@ expected = {
 }
 if routes != expected:
     raise SystemExit("unexpected lsp.server mappings: " + repr(routes))
-settings["lsp.server"] = settings["lsp.server"].replace("typescript-language-server", server).replace("funscript-lsp", server).replace("vscode-css-language-server", server).replace("vscode-json-language-server", server)
+settings["lsp.server"] = settings["lsp.server"].replace("typescript-language-server", server).replace("funscript-lsp", server).replace("vscode-html-language-server", server).replace("vscode-css-language-server", server).replace("vscode-json-language-server", server)
 with open(path, "w") as stream:
     json.dump(settings, stream)
 PY
 
 MICRO_BIN=$(command -v micro)
 export WEB_LSP_LOG="$TMP/server-starts.log"
-touch "$TMP/project/idle.txt" "$TMP/project/site.css" "$TMP/project/site.scss" \
+mkdir -p "$TMP/project/angular/src" "$TMP/fakebin"
+touch "$TMP/project/idle.txt" "$TMP/project/site.html" "$TMP/project/site.css" "$TMP/project/site.scss" \
     "$TMP/project/package.json" "$TMP/project/settings.jsonc"
+touch "$TMP/project/angular/angular.json" "$TMP/project/angular/src/app.component.html"
+printf '{"dependencies":{"@angular/core":"21.2.0"}}\n' > "$TMP/project/angular/package.json"
+printf "@Component({templateUrl: './app.component.html'})\nexport class App {}\n" > "$TMP/project/angular/src/app.component.ts"
+ln -s "$TMP/fake-lsp" "$TMP/fakebin/ngserver"
+export PATH="$TMP/fakebin:$PATH" MICROBOSS_DATA="$TMP"
 
 start_editor() {
     tmux -L "$SOCKET" new-session -d -s "$SESSION" -x 100 -y 30 \
@@ -92,7 +99,7 @@ fi
 printf 'ok - web LSP servers remain lazy for plain text\n'
 tmux -L "$SOCKET" kill-session -t "$SESSION" >/dev/null 2>&1 || true
 
-for file in site.css site.scss package.json settings.jsonc; do
+for file in site.html site.css site.scss package.json settings.jsonc; do
     : > "$WEB_LSP_LOG"
     start_editor "$TMP/project/$file"
     if wait_for_start 1 && [ "$(wc -l < "$WEB_LSP_LOG")" -eq 1 ]; then
@@ -104,6 +111,19 @@ for file in site.css site.scss package.json settings.jsonc; do
     fi
     tmux -L "$SOCKET" kill-session -t "$SESSION" >/dev/null 2>&1 || true
 done
+
+# An explicitly associated Angular template must start ngserver only. This
+# prevents duplicate HTML diagnostics from the ordinary HTML server.
+: > "$WEB_LSP_LOG"
+start_editor "$TMP/project/angular/src/app.component.html"
+if wait_for_start 1 && [ "$(wc -l < "$WEB_LSP_LOG")" -eq 1 ] && [ "$(basename "$(cat "$WEB_LSP_LOG")")" = ngserver ]; then
+    printf 'ok - Angular component template starts ngserver without HTML server\n'
+else
+    printf 'not ok - Angular component template starts only ngserver\n' >&2
+    tmux -L "$SOCKET" capture-pane -p -t "$SESSION" >&2 2>/dev/null || true
+    exit 1
+fi
+tmux -L "$SOCKET" kill-session -t "$SESSION" >/dev/null 2>&1 || true
 
 # Opening two CSS buffers in the same editor and root should share one server.
 : > "$WEB_LSP_LOG"
