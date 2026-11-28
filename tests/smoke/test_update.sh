@@ -61,6 +61,42 @@ if HOME="$HOME_TEST" XDG_CONFIG_HOME="$HOME_TEST/.config" XDG_DATA_HOME="$HOME_T
 else
     not_ok "valid source updates the temporary installation"
 fi
+
+# Fail after config and package.json have been replaced, then verify rollback.
+FAIL_HOME="$TMP/fail-home"
+FAIL_BIN="$TMP/fail-bin"
+mkdir -p "$FAIL_HOME/.config/microboss" "$FAIL_HOME/.local/share/microboss/tools" "$FAIL_HOME/.local/bin" "$FAIL_BIN"
+printf 'prior config\n' > "$FAIL_HOME/.config/microboss/settings.json"
+printf 'prior manifest\n' > "$FAIL_HOME/.local/share/microboss/tools/package.json"
+printf 'prior lock\n' > "$FAIL_HOME/.local/share/microboss/tools/package-lock.json"
+printf 'prior launcher\n' > "$FAIL_HOME/.local/bin/microboss"
+for path in "$FAIL_HOME/.config/microboss/settings.json" "$FAIL_HOME/.local/share/microboss/tools/package.json" "$FAIL_HOME/.local/share/microboss/tools/package-lock.json" "$FAIL_HOME/.local/bin/microboss"; do
+    cksum "$path"
+done > "$TMP/rollback-before"
+cat > "$FAIL_BIN/cp" <<'EOF'
+#!/bin/sh
+for arg do last=$arg; done
+if [ "$last" = "$FAIL_HOME/.local/share/microboss/tools/package-lock.json" ] && [ ! -e "$FAIL_BIN/failed-once" ]; then
+    : > "$FAIL_BIN/failed-once"
+    exit 1
+fi
+exec /bin/cp "$@"
+EOF
+chmod +x "$FAIL_BIN/cp"
+if PATH="$FAIL_BIN:$PATH" FAIL_HOME="$FAIL_HOME" FAIL_BIN="$FAIL_BIN" HOME="$FAIL_HOME" XDG_CONFIG_HOME="$FAIL_HOME/.config" XDG_DATA_HOME="$FAIL_HOME/.local/share" XDG_CACHE_HOME="$FAIL_HOME/.cache" "$UPDATER" "$SOURCE" > "$TMP/failure-output" 2> "$TMP/failure-error"; then
+    not_ok "injected mid-update failure is reported"
+else
+    ok "injected mid-update failure is reported"
+fi
+for path in "$FAIL_HOME/.config/microboss/settings.json" "$FAIL_HOME/.local/share/microboss/tools/package.json" "$FAIL_HOME/.local/share/microboss/tools/package-lock.json" "$FAIL_HOME/.local/bin/microboss"; do
+    cksum "$path"
+done > "$TMP/rollback-after"
+if cmp -s "$TMP/rollback-before" "$TMP/rollback-after" && grep -q 'cannot install tools/package-lock.json' "$TMP/failure-error"; then
+    ok "mid-update failure restores prior managed files byte-for-byte"
+else
+    not_ok "mid-update failure restores prior managed files byte-for-byte"
+fi
+
 AFTER=$(cd "$INSTALL" && cksum managed-file)
 if [ "$BEFORE" = "$AFTER" ]; then ok "unrelated installation files remain unchanged"; else not_ok "unrelated installation files remain unchanged"; fi
 if [ "$(cat "$HOME_TEST/.config/micro/settings.json")" = 'personal micro config' ]; then ok "personal Micro config remains untouched"; else not_ok "personal Micro config remains untouched"; fi
