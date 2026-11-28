@@ -1,5 +1,5 @@
-export const greeting = "hello";
-const message = greet;
+export const greeting: string = "hello";
+const message = greeting;
 const broken: string = 42;
 
 export function App() {
