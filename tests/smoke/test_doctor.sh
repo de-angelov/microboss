@@ -47,9 +47,16 @@ grep -q 'supports -config-dir' "$TMP/healthy.out" && check 0 'config-dir support
 grep -q 'vendored lsp 0.6.2' "$TMP/healthy.out" && grep -q 'settings.json is valid JSON' "$TMP/healthy.out" && check 0 'pinned plugins and configuration JSON pass' || check 1 'pinned plugins and configuration JSON pass'
 grep -q 'config directory is writable' "$TMP/healthy.out" && grep -q 'data directory is writable' "$TMP/healthy.out" && grep -q 'cache directory is writable' "$TMP/healthy.out" && check 0 'isolated config, data and cache paths are writable' || check 1 'isolated config, data and cache paths are writable'
 
+env HOME="$HOME_DIR" MICROBOSS_CONFIG="$CONFIG" MICROBOSS_CACHE="$CACHE" MICROBOSS_DATA="$HOME_DIR/.local/share/microboss" PATH="$FAKEBIN:/usr/bin:/bin" "$REPO_ROOT/bin/microboss" doctor --json > "$TMP/healthy.json" 2>&1
+STATUS=$?
+check "$([ "$STATUS" -eq 0 ] && jq -e 'type == "array" and length > 0 and .[0].id != null and .[0].status != null and .[0].fix != null' "$TMP/healthy.json" >/dev/null 2>&1 && echo 0 || echo 1)" 'healthy JSON output parses and includes stable check fields'
+
 FAKE_NODE_VERSION=v18.20.0 run_doctor > "$TMP/unsupported.out" 2>&1
 STATUS=$?
 check "$([ "$STATUS" -ne 0 ] && grep -q 'Install Node.js' "$TMP/unsupported.out" && echo 0 || echo 1)" 'unsupported Node version fails with actionable fix'
+FAKE_NODE_VERSION=v18.20.0 env HOME="$HOME_DIR" MICROBOSS_CONFIG="$CONFIG" MICROBOSS_CACHE="$CACHE" MICROBOSS_DATA="$HOME_DIR/.local/share/microboss" PATH="$FAKEBIN:/usr/bin:/bin" FAKE_NODE_VERSION=v18.20.0 "$REPO_ROOT/bin/microboss" doctor --json > "$TMP/failing.json" 2>&1
+STATUS=$?
+check "$([ "$STATUS" -ne 0 ] && jq -e 'any(.[]; .status == "fail" and .fix != "")' "$TMP/failing.json" >/dev/null 2>&1 && echo 0 || echo 1)" 'failing JSON output parses, exposes fixes and preserves failure exit status'
 
 rm "$TOOLS/node_modules/typescript/lib/tsserver.js" "$TOOLS/node_modules/.bin/ngserver"
 FAKE_MICRO_VERSION=2.0.10 run_doctor > "$TMP/missing.out" 2>&1

@@ -47,6 +47,10 @@ case ${1-} in
         shift
         exec "$MICROBOSS_ROOT/scripts/install.sh" "$@"
         ;;
+    doctor)
+        shift
+        exec "$MICROBOSS_ROOT/scripts/doctor.sh" "$@"
+        ;;
     version)
         cat "$MICROBOSS_ROOT/VERSION"
         exit $?
