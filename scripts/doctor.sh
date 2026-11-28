@@ -6,9 +6,31 @@ PROGRAM=microboss
 MICRO_MIN_VERSION=2.0.13
 NODE_RANGE='^20.19.0 || ^22.12.0 || >=24.0.0'
 failures=0
-check_ok() { printf 'ok: %s\n' "$1"; }
-check_fail() { printf 'FAIL: %s\n  Fix: %s\n' "$1" "$2"; failures=$((failures + 1)); }
-check_warn() { printf 'WARN: %s\n  Hint: %s\n' "$1" "$2"; }
+json=${MICROBOSS_DOCTOR_JSON:-0}
+first=1
+check_number=0
+json_escape() { sed 's/\\/\\\\/g; s/"/\\"/g'; }
+emit() {
+    status=$1; message=$2; fix=$3
+    check_number=$((check_number + 1))
+    id=$(printf 'doctor-%02d' "$check_number")
+    if [ "$json" = 1 ]; then
+        [ "$first" -eq 1 ] || printf ',\n'
+        first=0
+        printf '{"id":"%s","status":"%s","message":"%s","fix":"%s"}' \
+            "$(printf '%s' "$id" | json_escape)" "$status" \
+            "$(printf '%s' "$message" | json_escape)" "$(printf '%s' "$fix" | json_escape)"
+    elif [ "$status" = ok ]; then printf 'ok: %s\n' "$message"
+    elif [ "$status" = fail ]; then printf 'FAIL: %s\n  Fix: %s\n' "$message" "$fix"
+    else printf 'WARN: %s\n  Hint: %s\n' "$message" "$fix"; fi
+}
+check_ok() { emit ok "$1" ''; }
+check_fail() { emit fail "$1" "$2"; failures=$((failures + 1)); }
+check_warn() { emit warn "$1" "$2"; }
+
+if [ "${1-}" = --json ]; then json=1; shift; fi
+if [ "$#" -ne 0 ]; then printf '%s\n' 'Usage: microboss doctor [--json]' >&2; exit 2; fi
+[ "$json" = 1 ] && printf '[\n'
 
 resolve_script_dir() {
     _script=$1
@@ -111,5 +133,6 @@ else
     check_fail 'isolated TypeScript tsserver.js is missing' "Run microboss install to install the pinned toolchain under $TOOLS_DIR."
 fi
 
+[ "$json" = 1 ] && printf '\n]\n'
 [ "$failures" -eq 0 ] || exit 1
-printf 'Doctor checks passed.\n'
+if [ "$json" = 0 ]; then printf 'Doctor checks passed.\n'; fi
