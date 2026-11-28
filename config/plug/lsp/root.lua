@@ -42,4 +42,19 @@ function M.find(bufferPath)
 	return bufferDir
 end
 
+-- Find the nearest Angular workspace independently of the TypeScript root.
+function M.findAngular(bufferPath)
+	if type(bufferPath) ~= "string" or bufferPath:sub(1, 1) ~= "/" then
+		return nil
+	end
+
+	local current = dirname(bufferPath)
+	while true do
+		if exists(current .. "/angular.json") then return current end
+		if current == "/" then break end
+		current = dirname(current)
+	end
+	return nil
+end
+
 return M
